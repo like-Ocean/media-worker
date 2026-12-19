@@ -1,0 +1,14 @@
+.env*
+.venv/
+__pycache__/
+*.pyc
+/uploads/
+processed/
+upload_staging/
+worker_models/
+.idea/
+.DS_Store
+.pytest_cache/
+*.log
+/README_DEV.md
+/LOCAL_TESTING.md

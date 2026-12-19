@@ -1,0 +1,41 @@
+services:
+  worker:
+    build:
+      context: .
+      target: media-worker
+    image: media-worker:local
+    init: true
+    restart: unless-stopped
+    env_file: ${WORKER_ENV_FILE:-.env.worker}
+    environment:
+      UPLOAD_DIR: /app/uploads
+      UPLOAD_STAGING_DIR: /root/upload_staging
+      PROCESSED_DIR: /app/processed
+      PRESENTATION_WORK_DIR: /work
+      TRANSCRIPTION_MODEL_DIR: /models
+      TRANSCRIPTION_WORK_DIR: /work
+      TRANSCRIPTION_SANDBOX_UID: "10001"
+      PRESENTATION_SANDBOX_UID: "10001"
+      LIBREOFFICE_BIN: /usr/bin/libreoffice
+    volumes:
+      - ${MEDIA_STORAGE_ROOT:-.}/uploads:/root/uploads
+      - ${MEDIA_STORAGE_ROOT:-.}/upload_staging:/root/upload_staging
+      - ${MEDIA_STORAGE_ROOT:-.}/processed:/root/processed
+      - ./worker_models:/models
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m
+      - /work:size=512m,mode=0711
+    cpus: "1.0"
+    mem_limit: 1g
+    pids_limit: 128
+    stop_grace_period: 30s
+    command: python -m worker
+    healthcheck:
+      test: ["CMD", "python", "-m", "worker.health"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
