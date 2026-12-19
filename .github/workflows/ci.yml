@@ -1,0 +1,21 @@
+name: Worker CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build standalone worker
+        run: docker build --target media-worker -t lotos-worker:ci .
+      - name: Check dependencies and run tests offline
+        run: |
+          docker run --rm --network none lotos-worker:ci python -m pip check
+          docker run --rm --network none -e DB_NAME=ci -e DB_USER=ci -e DB_PASSWORD=ci \
+            -e PRESENTATION_WORK_DIR=/work -e PRESENTATION_SANDBOX_UID=10001 \
+            lotos-worker:ci python -m unittest discover -s tests

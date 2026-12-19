@@ -45,7 +45,10 @@ class AIService:
             data = response.json()
             if data.get('error'):
                 raise AIServiceError('AI provider reported an error')
-            content = data['choices'][0]['message']['content']
+            choice = data['choices'][0]
+            if choice.get('finish_reason') == 'length':
+                raise AIServiceError('AI response exceeded the token limit')
+            content = choice['message']['content']
             if not isinstance(content, str) or not content.strip():
                 raise ValueError('Empty content')
             return content.strip()

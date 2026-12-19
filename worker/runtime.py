@@ -1,13 +1,12 @@
 import asyncio
 import logging
+from core.event_log import event
 
 from helpers.jobs.job_helper import TaskError
 from worker.helpers.jobs.queue_helper import LeaseLost
 from helpers.storage.lock_helper import storage_guard
 from .handlers import HANDLERS
 from .storage import enqueue_cleanup
-
-logger = logging.getLogger(__name__)
 
 
 class Worker:
@@ -27,11 +26,11 @@ class Worker:
                 raise LeaseLost() from None
 
     async def _record_failure(self, claimed, code, permanent=False):
-        logger.warning('Job %s failed (%s)', claimed.id, code)
+        event('job.failed', level=logging.WARNING, job_id=claimed.id, attempt=claimed.number, code=code)
         try:
             await self.queue.fail(claimed, code, permanent=permanent)
         except Exception as error:
-            logger.error('Could not record job %s failure (%s)', claimed.id, type(error).__name__)
+            event('job.failure_record_failed', level=logging.ERROR, job_id=claimed.id, attempt=claimed.number, error=error)
 
     async def _perform(self, claimed, handler):
         if claimed.type in ('document.extract', 'presentation.pdf', 'audio.transcribe', 'lecture.summary'):
@@ -42,6 +41,7 @@ class Worker:
         return await self.queue.finish(claimed, result)
 
     async def execute(self, claimed):
+        event('job.started', job_id=claimed.id, attempt=claimed.number)
         handler = self.handlers[claimed.type]
         timeout = (self.config.TRANSCRIPTION_TIMEOUT_SECONDS + 30 if claimed.type == 'audio.transcribe'
                    else self.config.SUMMARY_TIMEOUT_SECONDS if claimed.type == 'lecture.summary'
@@ -55,9 +55,9 @@ class Worker:
                 raise LeaseLost()
             if not work.result():
                 raise LeaseLost()
-            logger.info('Job %s completed', claimed.id)
+            event('job.completed', level=logging.INFO, job_id=claimed.id, attempt=claimed.number)
         except LeaseLost:
-            logger.warning('Job %s lost its lease; result discarded', claimed.id)
+            event('job.lease_lost', level=logging.WARNING, job_id=claimed.id, attempt=claimed.number)
         except asyncio.CancelledError:
             work.cancel()
             await self._record_failure(claimed, 'worker_shutdown')
@@ -84,7 +84,7 @@ class Worker:
             try:
                 claimed = await self.queue.claim(tuple(self.handlers))
             except Exception as error:
-                logger.error('Queue claim failed (%s)', type(error).__name__)
+                event('queue.claim_failed', level=logging.ERROR, error=error)
                 await self._pause(stop)
                 continue
             if claimed is None:
@@ -102,14 +102,14 @@ class Worker:
                 try:
                     await self.queue.ping()
                 except Exception as error:
-                    logger.error('Worker heartbeat failed (%s)', type(error).__name__)
+                    event('worker.heartbeat_failed', level=logging.ERROR, error=error)
 
     async def _storage_schedule(self, stop):
         while not stop.is_set():
             try:
                 await enqueue_cleanup(self.queue.session_factory, self.config)
             except Exception as error:
-                logger.error('Storage cleanup scheduling failed (%s)', type(error).__name__)
+                event('cleanup.schedule_failed', level=logging.ERROR, error=error)
             try:
                 await asyncio.wait_for(stop.wait(), min(60, self.config.STORAGE_CLEANUP_INTERVAL_SECONDS))
             except TimeoutError:
@@ -143,6 +143,6 @@ class Worker:
                 try:
                     await self.queue.ping(running=False)
                 except Exception as error:
-                    logger.error('Worker stop heartbeat failed (%s)', type(error).__name__)
+                    event('worker.stop_failed', level=logging.ERROR, error=error)
         if unexpected_exit:
             raise RuntimeError('Worker loop terminated unexpectedly')

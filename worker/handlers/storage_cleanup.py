@@ -2,6 +2,7 @@ from datetime import timedelta
 import hashlib
 import json
 import logging
+from core.event_log import event
 from pathlib import Path
 from uuid import UUID
 
@@ -16,7 +17,7 @@ from helpers.storage.lock_helper import storage_guard
 from worker.helpers.storage import upload_helper as uploads
 from models import File, Job, LectureSummaryArtifact, PresentationArtifact, TranscriptionArtifact, UploadSession
 
-logger = logging.getLogger(__name__)
+
 PROCESSED_DIRECTORIES = (
     'documents', 'artifacts', 'cache', 'transcriptions', 'transcription-cache',
     'summaries', 'summary-cache', 'summary-progress'
@@ -64,7 +65,7 @@ async def clean_sessions(session_factory, config, result):
                         result['reclaimed_bytes'] += reclaimed
         except (OSError, uploads.UploadStorageError) as error:
             result['errors'] += 1
-            logger.warning('Upload cleanup failed (%s)', type(error).__name__)
+            event('cleanup.upload_failed', level=logging.WARNING, error=error)
 
 
 async def clean_staging_orphans(session_factory, config, cutoff, result):
@@ -93,7 +94,7 @@ async def clean_staging_orphans(session_factory, config, cutoff, result):
                     break
         except (ValueError, OSError) as error:
             result['errors'] += 1
-            logger.warning('Orphan staging cleanup failed (%s)', type(error).__name__)
+            event('cleanup.orphan_failed', level=logging.WARNING, error=error)
 
 
 async def clean_source_orphans(session_factory, config, cutoff, result):

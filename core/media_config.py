@@ -92,5 +92,6 @@ class MediaSettings(BaseSettings):
 
     model_config = SettingsConfigDict(
         case_sensitive=True,
+        hide_input_in_errors=True,
         extra="ignore"
     )
